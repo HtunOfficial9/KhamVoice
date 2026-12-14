@@ -38,15 +38,35 @@ class VoicePlayer(private val context: Context) {
     private val _playingItemId = MutableStateFlow<String?>(null)
     val playingItemId: StateFlow<String?> = _playingItemId.asStateFlow()
 
+    private var ttsInitDeferred: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
     fun warmupSystemTts() {
         if (ttsInitStarted) return
         ttsInitStarted = true
+        val deferred = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        ttsInitDeferred = deferred
         try {
             androidTts = TextToSpeech(context.applicationContext) { status ->
-                ttsReady = (status == TextToSpeech.SUCCESS)
+                val ok = (status == TextToSpeech.SUCCESS)
+                ttsReady = ok
+                deferred.complete(ok)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Android TextToSpeech init skipped", e)
+            deferred.complete(false)
+        }
+    }
+
+    private suspend fun ensureSystemTtsReady(): Boolean {
+        if (ttsReady && androidTts != null) return true
+        withContext(Dispatchers.Main) {
+            warmupSystemTts()
+        }
+        val deferred = ttsInitDeferred ?: return ttsReady
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(2500L) { deferred.await() } ?: ttsReady
+        } catch (_: Exception) {
+            ttsReady
         }
     }
 
@@ -82,57 +102,62 @@ class VoicePlayer(private val context: Context) {
         }
     }
 
-    fun speakWithSystemTts(
+    suspend fun speakWithSystemTts(
         itemId: String,
         text: String,
         language: VoiceLanguage,
         onComplete: () -> Unit = {}
     ): Boolean {
-        warmupSystemTts()
+        if (text.isBlank()) return false
+        if (!ensureSystemTtsReady()) return false
         val tts = androidTts ?: return false
-        if (!ttsReady || text.isBlank()) return false
 
-        stop()
-        val locale = when (language) {
-            VoiceLanguage.THAI -> Locale("th", "TH")
-            VoiceLanguage.BURMESE, VoiceLanguage.PAO, VoiceLanguage.SHAN -> Locale("my", "MM")
-            VoiceLanguage.AUTO -> Locale.getDefault()
-        }
-
-        val availability = tts.isLanguageAvailable(locale)
-        if (availability < TextToSpeech.LANG_AVAILABLE) {
-            Log.w(TAG, "System TTS locale not available: $locale (code=$availability)")
-            return false
-        }
-
-        tts.language = locale
-        _isPlaying.value = true
-        _playingItemId.value = itemId
-
-        val utteranceId = UUID.randomUUID().toString()
-        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onDone(id: String?) {
-                _isPlaying.value = false
-                _playingItemId.value = null
-                onComplete()
+        return withContext(Dispatchers.Main) {
+            stop()
+            val candidateLocales = when (language) {
+                VoiceLanguage.THAI -> listOf(Locale("th", "TH"), Locale("th"))
+                VoiceLanguage.BURMESE, VoiceLanguage.PAO, VoiceLanguage.SHAN ->
+                    listOf(Locale("my", "MM"), Locale("my"))
+                VoiceLanguage.AUTO -> listOf(Locale.getDefault())
             }
 
-            @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) {
+            val chosenLocale = candidateLocales.firstOrNull { locale ->
+                tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE
+            }
+            if (chosenLocale == null) {
+                Log.w(TAG, "System TTS locale not available for ${language.englishName}")
+                return@withContext false
+            }
+
+            tts.language = chosenLocale
+            _isPlaying.value = true
+            _playingItemId.value = itemId
+
+            val utteranceId = UUID.randomUUID().toString()
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) {
+                    _isPlaying.value = false
+                    _playingItemId.value = null
+                    onComplete()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) {
+                    _isPlaying.value = false
+                    _playingItemId.value = null
+                    onComplete()
+                }
+            })
+
+            val res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            if (res != TextToSpeech.SUCCESS) {
                 _isPlaying.value = false
                 _playingItemId.value = null
-                onComplete()
+                return@withContext false
             }
-        })
-
-        val res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        if (res != TextToSpeech.SUCCESS) {
-            _isPlaying.value = false
-            _playingItemId.value = null
-            return false
+            true
         }
-        return true
     }
 
     fun stop() {

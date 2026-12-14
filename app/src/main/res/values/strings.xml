@@ -80,4 +80,24 @@
     <string name="about_creator_name">ခွန်အေးထွန်</string>
     <string name="about_description">စာရိုက်စရာမလိုဘဲ Voice ဖြင့် ထိုင်း - ပအိုဝ်း - မြန်မာ - ရှမ်း ဘာသာစကားများကို အပြန်အလှန် ဘာသာပြန်နိုင်ပြီး အသံထွက်ဖတ်ပြပေးသည့် အက်ပ်ဖြစ်ပါသည်။</string>
     <string name="action_close">ပိတ်မည်</string>
+
+    <string name="menu_download_apk">APK ဒေါင်းလုဒ်</string>
+    <string name="menu_check_update">အပ်ဒိတ်စစ်ဆေးရန်</string>
+    <string name="menu_share_app">အက်ပ်မျှဝေရန်</string>
+    <string name="download_apk_title">KhamVoice APK ဒေါင်းလုဒ်</string>
+    <string name="download_apk_url">https://github.com/paoh50311/KhamVoice/releases/latest</string>
+    <string name="download_apk_desc">နောက်ဆုံးထွက် KhamVoice APK ဖိုင်ကို GitHub Releases စာမျက်နှာမှ တိုက်ရိုက်ဒေါင်းလုဒ်ဆွဲယူနိုင်ပါသည်။</string>
+    <string name="download_apk_guide">ဖုန်းတွင် အလွယ်တကူ Install လုပ်နည်း -\n• Unknown apps / ခွင့်ပြုချက်တောင်းပါက ခွင့်ပြု (Allow) ပေးပါ။\n• Play Protect သတိပေးစာပေါ်ပါက More details → Install anyway ကို နှိပ်ပါ။\n• ဗားရှင်းအဟောင်း ရှိနေပြီး Install မရပါက အဟောင်းကို အရင် Uninstall လုပ်ပြီးမှ အသစ်ထည့်ပါ။</string>
+    <string name="action_download_apk">APK ဒေါင်းလုဒ်ဆွဲမည်</string>
+    <string name="update_title">အက်ပ်အပ်ဒိတ်</string>
+    <string name="update_checking">ဗားရှင်းအသစ် စစ်ဆေးနေပါသည်…</string>
+    <string name="update_current_version">လက်ရှိဗားရှင်း</string>
+    <string name="update_latest_version">နောက်ဆုံးဗားရှင်း</string>
+    <string name="update_available_badge">ဗားရှင်းအသစ် ထွက်ရှိနေပါသည်</string>
+    <string name="update_up_to_date_badge">နောက်ဆုံးဗားရှင်း ဖြစ်နေပါပြီ</string>
+    <string name="action_download_update">အပ်ဒိတ်ဒေါင်းလုဒ်ဆွဲမည်</string>
+    <string name="action_open_releases">Releases စာမျက်နှာဖွင့်မည်</string>
+    <string name="action_check_again">ပြန်စစ်ဆေးမည်</string>
+    <string name="share_chooser_title">KhamVoice အက်ပ်ကို မျှဝေရန်</string>
+    <string name="share_app_message">စာရိုက်စရာမလိုဘဲ Voice ဖြင့် ထိုင်း - ပအိုဝ်း - မြန်မာ - ရှမ်း ၄ ဘာသာ အပြန်အလှန် ဘာသာပြန်နိုင်သည့် KhamVoice အက်ပ်ကို ဒေါင်းလုဒ်ရယူအသုံးပြုနိုင်ပါသည် -\nhttps://github.com/paoh50311/KhamVoice/releases/latest</string>
 </resources>

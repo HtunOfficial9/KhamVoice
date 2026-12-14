@@ -64,8 +64,11 @@ import com.example.ui.ActiveMicTarget
 import com.example.ui.VoiceTranslatorViewModel
 import com.example.ui.components.AboutDialog
 import com.example.ui.components.ContactDialog
+import com.example.ui.components.DownloadApkDialog
 import com.example.ui.components.KhamVoiceDrawerContent
 import com.example.ui.components.ThemeModeBottomSheet
+import com.example.ui.components.UpdateAppDialog
+import com.example.ui.components.shareKhamVoiceApp
 import com.example.ui.screens.ConversationScreen
 import com.example.ui.screens.PhrasesScreen
 import com.example.ui.screens.TranslateScreen
@@ -115,6 +118,8 @@ fun KhamVoiceApp(
     var currentTab by remember { mutableStateOf(AppTab.TRANSLATE) }
     var pendingMicTarget by remember { mutableStateOf<ActiveMicTarget?>(null) }
     var showThemePicker by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var showDownloadApkDialog by remember { mutableStateOf(false) }
     var showContactDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
@@ -203,6 +208,18 @@ fun KhamVoiceApp(
                     viewModel.selectAllFourLanguagesMode()
                     currentTab = AppTab.TRANSLATE
                     scope.launch { drawerState.close() }
+                },
+                onCheckUpdate = {
+                    scope.launch { drawerState.close() }
+                    showUpdateDialog = true
+                },
+                onDownloadApk = {
+                    scope.launch { drawerState.close() }
+                    showDownloadApkDialog = true
+                },
+                onShareApp = {
+                    scope.launch { drawerState.close() }
+                    shareKhamVoiceApp(context)
                 },
                 onOpenContact = {
                     scope.launch { drawerState.close() }
@@ -417,6 +434,17 @@ fun KhamVoiceApp(
             currentMode = themeMode,
             onSelectMode = viewModel::setThemeMode,
             onDismiss = { showThemePicker = false }
+        )
+    }
+
+    if (showUpdateDialog) {
+        UpdateAppDialog(onDismiss = { showUpdateDialog = false })
+    }
+
+    if (showDownloadApkDialog) {
+        DownloadApkDialog(
+            onShareApp = { shareKhamVoiceApp(context) },
+            onDismiss = { showDownloadApkDialog = false }
         )
     }
 
