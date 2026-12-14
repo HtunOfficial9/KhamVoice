@@ -62,7 +62,7 @@ enum class VoiceLanguage(
         nativeName = "ၵႂၢမ်းတႆး",
         englishName = "Shan",
         accentColor = ShanAccent,
-        scriptFont = NotoSansMyanmarFamily
+        scriptFont = FontFamily.Default
     );
 
     companion object {

@@ -7,6 +7,7 @@ import com.example.model.VoiceTranslationResult
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.InlineDataPart
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
@@ -32,7 +33,7 @@ private const val PRIMARY_TIMEOUT_MS = 20_000L
 private const val FALLBACK_TIMEOUT_MS = 25_000L
 private const val PAO_TIMEOUT_MS = 14_000L
 private const val PAO_FALLBACK_TIMEOUT_MS = 14_000L
-private const val TTS_TIMEOUT_MS = 12_000L
+private const val TTS_TIMEOUT_MS = 20_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -268,7 +269,7 @@ class VoiceTranslatorRepository {
     @OptIn(PublicPreviewAPI::class)
     private val ttsModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.1-flash-tts-preview",
+            modelName = "gemini-3.8-flash-tts",
             generationConfig = generationConfig {
                 responseModalities = listOf(ResponseModality.AUDIO)
                 speechConfig = SpeechConfig(voice = Voice("Kore"))
@@ -574,32 +575,49 @@ class VoiceTranslatorRepository {
         language: VoiceLanguage,
         phoneticHint: String = ""
     ): TtsAudioData? {
-        if (text.isBlank()) return null
-        return try {
-            withTimeout(TTS_TIMEOUT_MS) {
-                val hintClause = if (phoneticHint.isNotBlank()) {
-                    " (pronunciation guide: $phoneticHint)"
-                } else {
-                    ""
-                }
-                val prompt = "Read aloud ONLY the following ${language.englishName} phrase clearly and naturally, with no extra words or explanation$hintClause:\n$text"
-                val response = ttsModel.generateContent(prompt)
-                val part = response.inlineDataParts.firstOrNull()
-                if (part != null && part.inlineData.isNotEmpty()) {
-                    TtsAudioData(
-                        bytes = part.inlineData,
-                        mimeType = part.mimeType
-                    )
-                } else {
-                    Log.w(TAG, "TTS model returned no inline audio parts")
-                    null
-                }
+        val cleanedText = text.trim()
+        val cleanedPhonetic = phoneticHint.trim()
+        if (cleanedText.isBlank() && cleanedPhonetic.isBlank()) return null
+
+        // gemini-3.8-flash-tts recites input verbatim; try native script first, then phonetic fallback for Pa'O/Shan
+        val candidates = buildList {
+            if (cleanedText.isNotBlank()) add(cleanedText)
+            if (cleanedPhonetic.isNotBlank() && cleanedPhonetic != cleanedText) {
+                add(cleanedPhonetic)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Gemini TTS failed for ${language.englishName}, will try system TTS fallback", e)
-            null
         }
+
+        for (candidate in candidates) {
+            try {
+                val audio = withTimeout(TTS_TIMEOUT_MS) {
+                    val prompt = content {
+                        text(candidate)
+                    }
+                    val response = ttsModel.generateContent(prompt)
+                    val part = response.inlineDataParts.firstOrNull()
+                        ?: response.candidates.firstOrNull()
+                            ?.content
+                            ?.parts
+                            ?.filterIsInstance<InlineDataPart>()
+                            ?.firstOrNull()
+
+                    if (part != null && part.inlineData.isNotEmpty()) {
+                        TtsAudioData(
+                            bytes = part.inlineData,
+                            mimeType = part.mimeType
+                        )
+                    } else {
+                        Log.w(TAG, "TTS model returned no inline audio parts for ${language.englishName}")
+                        null
+                    }
+                }
+                if (audio != null) return audio
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini TTS failed for ${language.englishName} candidate", e)
+            }
+        }
+        return null
     }
 }

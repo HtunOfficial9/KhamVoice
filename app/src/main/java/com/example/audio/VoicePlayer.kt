@@ -84,11 +84,22 @@ class VoicePlayer(private val context: Context) {
         playbackJob = scope.launch(Dispatchers.IO) {
             try {
                 val lowerMime = mimeType.lowercase(Locale.ROOT)
-                if ("l16" in lowerMime || "pcm" in lowerMime) {
-                    val sampleRate = parseSampleRate(lowerMime) ?: 24000
-                    playPcm(audioBytes, sampleRate)
-                } else {
-                    playEncodedFile(audioBytes, lowerMime)
+                val parsedWav = parsePcmWav(audioBytes)
+                when {
+                    parsedWav != null -> {
+                        playPcm(
+                            pcmBytes = parsedWav.pcmData,
+                            sampleRate = parsedWav.sampleRate,
+                            channels = parsedWav.channels
+                        )
+                    }
+                    "l16" in lowerMime || "pcm" in lowerMime -> {
+                        val sampleRate = parseSampleRate(lowerMime) ?: 24000
+                        playPcm(audioBytes, sampleRate, channels = 1)
+                    }
+                    else -> {
+                        playEncodedFile(audioBytes, lowerMime)
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Audio playback failed for mimeType=$mimeType", e)
@@ -216,10 +227,76 @@ class VoicePlayer(private val context: Context) {
         return match.groupValues.getOrNull(1)?.toIntOrNull()
     }
 
-    private fun playPcm(pcmBytes: ByteArray, sampleRate: Int) {
+    private data class ParsedPcmWav(
+        val pcmData: ByteArray,
+        val sampleRate: Int,
+        val channels: Int
+    )
+
+    private fun parsePcmWav(bytes: ByteArray): ParsedPcmWav? {
+        if (bytes.size < 44) return null
+        if (bytes[0] != 'R'.code.toByte() || bytes[1] != 'I'.code.toByte() ||
+            bytes[2] != 'F'.code.toByte() || bytes[3] != 'F'.code.toByte()
+        ) return null
+        if (bytes[8] != 'W'.code.toByte() || bytes[9] != 'A'.code.toByte() ||
+            bytes[10] != 'V'.code.toByte() || bytes[11] != 'E'.code.toByte()
+        ) return null
+
+        var offset = 12
+        var audioFormat = 0
+        var channels = 1
+        var sampleRate = 24000
+        var bitsPerSample = 16
+
+        while (offset + 8 <= bytes.size) {
+            val chunkId = String(bytes, offset, 4, Charsets.US_ASCII)
+            val chunkSize = readLeInt(bytes, offset + 4)
+            val dataStart = offset + 8
+            if (chunkSize < 0 || dataStart > bytes.size) break
+
+            if (chunkId == "fmt " && chunkSize >= 16 && dataStart + 16 <= bytes.size) {
+                audioFormat = readLeShort(bytes, dataStart)
+                channels = readLeShort(bytes, dataStart + 2)
+                sampleRate = readLeInt(bytes, dataStart + 4)
+                bitsPerSample = readLeShort(bytes, dataStart + 14)
+            } else if (chunkId == "data") {
+                if (audioFormat != 1 || bitsPerSample != 16 || channels !in 1..2 || sampleRate <= 0) {
+                    return null
+                }
+                val end = minOf(bytes.size, dataStart + chunkSize)
+                if (end <= dataStart) return null
+                return ParsedPcmWav(
+                    pcmData = bytes.copyOfRange(dataStart, end),
+                    sampleRate = sampleRate,
+                    channels = channels
+                )
+            }
+            val paddedSize = chunkSize + (chunkSize and 1)
+            offset = dataStart + paddedSize
+        }
+        return null
+    }
+
+    private fun readLeShort(bytes: ByteArray, offset: Int): Int {
+        return (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+    }
+
+    private fun readLeInt(bytes: ByteArray, offset: Int): Int {
+        return (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+    }
+
+    private fun playPcm(pcmBytes: ByteArray, sampleRate: Int, channels: Int = 1) {
+        val channelOut = if (channels == 2) {
+            AudioFormat.CHANNEL_OUT_STEREO
+        } else {
+            AudioFormat.CHANNEL_OUT_MONO
+        }
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
+            channelOut,
             AudioFormat.ENCODING_PCM_16BIT
         )
         val bufferSize = maxOf(minBuf, 4096)
@@ -235,27 +312,41 @@ class VoicePlayer(private val context: Context) {
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(channelOut)
                     .build()
             )
             .setBufferSizeInBytes(bufferSize)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
-        audioTrack = track
-        track.play()
-
-        var offset = 0
-        while (offset < pcmBytes.size && _isPlaying.value) {
-            val chunk = minOf(bufferSize, pcmBytes.size - offset)
-            val written = track.write(pcmBytes, offset, chunk)
-            if (written <= 0) break
-            offset += written
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            Log.e(TAG, "AudioTrack failed to initialize (rate=$sampleRate, ch=$channels)")
+            track.release()
+            return
         }
 
-        track.stop()
-        track.release()
-        audioTrack = null
+        audioTrack = track
+        try {
+            track.play()
+            var offset = 0
+            while (offset < pcmBytes.size && _isPlaying.value) {
+                val chunk = minOf(bufferSize, pcmBytes.size - offset)
+                val written = track.write(pcmBytes, offset, chunk)
+                if (written <= 0) break
+                offset += written
+            }
+            if (_isPlaying.value) {
+                track.stop()
+            }
+        } finally {
+            try {
+                track.release()
+            } catch (_: Exception) {
+            }
+            if (audioTrack === track) {
+                audioTrack = null
+            }
+        }
     }
 
     private suspend fun playEncodedFile(audioBytes: ByteArray, lowerMime: String) {
