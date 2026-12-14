@@ -17,9 +17,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - name: Prepare keystore & gradlew
+      - name: Prepare SDK, keystore & gradlew
         run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           base64 -d debug.keystore.base64 > debug.keystore
           chmod +x gradlew
       - name: Build APK
