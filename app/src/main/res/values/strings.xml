@@ -1,0 +1,83 @@
+<resources>
+    <string name="app_name">KhamVoice</string>
+    <string name="subtitle_tagline">စာရိုက်စရာမလို · အသံဖြင့် ၄ ဘာသာပြန်</string>
+
+    <string name="tab_translate">ဘာသာပြန်</string>
+    <string name="tab_conversation">စကားပြော</string>
+    <string name="tab_phrases">စကားစုများ</string>
+
+    <string name="lang_auto">အလိုအလျောက်</string>
+    <string name="lang_thai">ထိုင်း (ไทย)</string>
+    <string name="lang_pao">ပအိုဝ်း (ပအိုဝ်ႏ)</string>
+    <string name="lang_burmese">မြန်မာ</string>
+    <string name="lang_shan">ရှမ်း (တႆး)</string>
+
+    <string name="lang_short_auto">Auto</string>
+    <string name="lang_short_thai">ထိုင်း</string>
+    <string name="lang_short_pao">ပအိုဝ်း</string>
+    <string name="lang_short_burmese">မြန်မာ</string>
+    <string name="lang_short_shan">ရှမ်း</string>
+
+    <string name="mic_tap_to_speak">နှိပ်၍ စကားပြောပါ</string>
+    <string name="mic_listening">နားထောင်နေပါသည်… ပြီးလျှင်နှိပ်ပါ</string>
+    <string name="mic_translating">AI ဖြင့် ဘာသာပြန်နေပါသည်…</string>
+    <string name="mic_speaking">အသံထွက် ဖတ်ပြနေပါသည်…</string>
+
+    <string name="label_spoken_text">ပြောလိုက်သောစကား</string>
+    <string name="label_translated_text">ဘာသာပြန်ရလဒ်</string>
+    <string name="label_all_four_languages">၄ ဘာသာလုံးဖြင့် ကြည့်ရန်</string>
+    <string name="label_pronunciation">အသံထွက်</string>
+    <string name="label_auto_speak">အသံအလိုအလျောက် ဖတ်ပြမည်</string>
+    <string name="label_history">မကြာသေးမီ မှတ်တမ်း</string>
+    <string name="label_clear_history">ရှင်းလင်းမည်</string>
+
+    <string name="action_listen">နားထောင်</string>
+    <string name="action_stop_audio">ရပ်မည်</string>
+    <string name="action_swap_languages">ဘာသာလဲမည်</string>
+    <string name="action_grant_mic">မိုက်ခရိုဖုန်း ခွင့်ပြုမည်</string>
+    <string name="action_retry">ပြန်ကြိုးစားမည်</string>
+    <string name="action_copy">ကူးယူ</string>
+    <string name="copied_toast">ကူးယူပြီးပါပြီ</string>
+
+    <string name="mic_permission_title">မိုက်ခရိုဖုန်း ခွင့်ပြုချက် လိုအပ်ပါသည်</string>
+    <string name="mic_permission_desc">စာရိုက်စရာမလိုဘဲ ထိုင်း-ပအိုဝ်း-မြန်မာ-ရှမ်း အသံဖြင့် ဘာသာပြန်နိုင်ရန် မိုက်ခရိုဖုန်းကို ခွင့်ပြုပေးပါ။</string>
+
+    <string name="empty_history_title">စကားပြောပြီး စတင်ဘာသာပြန်ပါ</string>
+    <string name="empty_history_desc">အောက်ပါ မိုက်ခရိုဖုန်းခလုတ်ကို နှိပ်ပြီး ထိုင်း၊ ပအိုဝ်း၊ မြန်မာ သို့မဟုတ် ရှမ်းဘာသာဖြင့် ပြောဆိုလိုက်ပါ။</string>
+
+    <string name="phrases_header">နေ့စဉ်သုံး အသံစကားစုများ</string>
+    <string name="phrases_sub">နှိပ်လိုက်ရုံဖြင့် ၄ ဘာသာ အသံထွက် နားထောင်နိုင်သည်</string>
+
+    <string name="conversation_hint">တစ်ဦးချင်း မိုက်ခလုတ်ကို နှိပ်၍ အပြန်အလှန် စကားပြောပါ</string>
+    <string name="person_a">ပထမလူ</string>
+    <string name="person_b">ဒုတိယလူ</string>
+
+    <string name="error_no_audio">အသံမဖမ်းမိပါ။ မိုက်ခရိုဖုန်းနားကပ်ပြီး ထပ်မံပြောကြည့်ပါ။</string>
+    <string name="theme_title">အပြင်အဆင် မုဒ်</string>
+    <string name="theme_system">System Default (စနစ်အတိုင်း)</string>
+    <string name="theme_light">Light Mode (အလင်းမုဒ်)</string>
+    <string name="theme_dark">Dark Mode (အမှောင်မုဒ်)</string>
+    <string name="tts_unavailable">ဤစက်တွင် အသံထွက်ဖတ်ပြမှု အခက်အခဲရှိနေပါသည်။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။</string>
+
+    <string name="menu_open">မီနူးဖွင့်ရန်</string>
+    <string name="menu_title">မီနူး</string>
+    <string name="menu_thai_only">ထိုင်းသီးသန့်</string>
+    <string name="menu_pao_only">ပအိုဝ်းသီးသန့်</string>
+    <string name="menu_burmese_only">မြန်မာသီးသန့်</string>
+    <string name="menu_shan_only">ရှမ်းသီးသန့်</string>
+    <string name="menu_all_four">ဘာသာစကား ရှမ်း-ပအိုဝ်း-မြန်မာ-ထိုင်း</string>
+    <string name="menu_contact">ဆက်သွယ်ရန်</string>
+    <string name="menu_about">အကြောင်း</string>
+
+    <string name="contact_title">ဆက်သွယ်ရန်</string>
+    <string name="contact_email_label">အီးမေးလ် (Gmail)</string>
+    <string name="contact_email_value">htunofficial9@gmail.com</string>
+    <string name="contact_facebook_label">Facebook စာမျက်နှာ</string>
+    <string name="contact_facebook_url">https://www.facebook.com/share/1549cRVfG26/</string>
+
+    <string name="about_title">ဆော့ဝဲအကြောင်း</string>
+    <string name="about_creator_label">ဆော့ဝဲဖန်တီးသူ</string>
+    <string name="about_creator_name">ခွန်အေးထွန်</string>
+    <string name="about_description">စာရိုက်စရာမလိုဘဲ Voice ဖြင့် ထိုင်း - ပအိုဝ်း - မြန်မာ - ရှမ်း ဘာသာစကားများကို အပြန်အလှန် ဘာသာပြန်နိုင်ပြီး အသံထွက်ဖတ်ပြပေးသည့် အက်ပ်ဖြစ်ပါသည်။</string>
+    <string name="action_close">ပိတ်မည်</string>
+</resources>

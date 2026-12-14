@@ -1,0 +1,274 @@
+package com.example.audio
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import com.example.model.VoiceLanguage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+import java.util.UUID
+
+private const val TAG = "VoicePlayer"
+
+class VoicePlayer(private val context: Context) {
+    private var audioTrack: AudioTrack? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var playbackJob: Job? = null
+    private var androidTts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady = false
+    private var ttsInitStarted = false
+
+    private val _isPlaying = MutableStateFlow(false)
+    val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val _playingItemId = MutableStateFlow<String?>(null)
+    val playingItemId: StateFlow<String?> = _playingItemId.asStateFlow()
+
+    fun warmupSystemTts() {
+        if (ttsInitStarted) return
+        ttsInitStarted = true
+        try {
+            androidTts = TextToSpeech(context.applicationContext) { status ->
+                ttsReady = (status == TextToSpeech.SUCCESS)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Android TextToSpeech init skipped", e)
+        }
+    }
+
+    fun playGeneratedAudio(
+        scope: CoroutineScope,
+        itemId: String,
+        audioBytes: ByteArray,
+        mimeType: String,
+        onComplete: () -> Unit = {}
+    ) {
+        stop()
+        _isPlaying.value = true
+        _playingItemId.value = itemId
+
+        playbackJob = scope.launch(Dispatchers.IO) {
+            try {
+                val lowerMime = mimeType.lowercase(Locale.ROOT)
+                if ("l16" in lowerMime || "pcm" in lowerMime) {
+                    val sampleRate = parseSampleRate(lowerMime) ?: 24000
+                    playPcm(audioBytes, sampleRate)
+                } else {
+                    playEncodedFile(audioBytes, lowerMime)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio playback failed for mimeType=$mimeType", e)
+            } finally {
+                withContext(Dispatchers.Main) {
+                    _isPlaying.value = false
+                    _playingItemId.value = null
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun speakWithSystemTts(
+        itemId: String,
+        text: String,
+        language: VoiceLanguage,
+        onComplete: () -> Unit = {}
+    ): Boolean {
+        warmupSystemTts()
+        val tts = androidTts ?: return false
+        if (!ttsReady || text.isBlank()) return false
+
+        stop()
+        val locale = when (language) {
+            VoiceLanguage.THAI -> Locale("th", "TH")
+            VoiceLanguage.BURMESE, VoiceLanguage.PAO, VoiceLanguage.SHAN -> Locale("my", "MM")
+            VoiceLanguage.AUTO -> Locale.getDefault()
+        }
+
+        val availability = tts.isLanguageAvailable(locale)
+        if (availability < TextToSpeech.LANG_AVAILABLE) {
+            Log.w(TAG, "System TTS locale not available: $locale (code=$availability)")
+            return false
+        }
+
+        tts.language = locale
+        _isPlaying.value = true
+        _playingItemId.value = itemId
+
+        val utteranceId = UUID.randomUUID().toString()
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) {
+                _isPlaying.value = false
+                _playingItemId.value = null
+                onComplete()
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) {
+                _isPlaying.value = false
+                _playingItemId.value = null
+                onComplete()
+            }
+        })
+
+        val res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (res != TextToSpeech.SUCCESS) {
+            _isPlaying.value = false
+            _playingItemId.value = null
+            return false
+        }
+        return true
+    }
+
+    fun stop() {
+        playbackJob?.cancel()
+        playbackJob = null
+
+        try {
+            audioTrack?.let { track ->
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    track.stop()
+                }
+                track.release()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error releasing AudioTrack", e)
+        } finally {
+            audioTrack = null
+        }
+
+        try {
+            mediaPlayer?.let { player ->
+                if (player.isPlaying) {
+                    player.stop()
+                }
+                player.release()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error releasing MediaPlayer", e)
+        } finally {
+            mediaPlayer = null
+        }
+
+        try {
+            androidTts?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error stopping TTS", e)
+        }
+
+        _isPlaying.value = false
+        _playingItemId.value = null
+    }
+
+    fun release() {
+        stop()
+        try {
+            androidTts?.shutdown()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error shutting down TTS", e)
+        } finally {
+            androidTts = null
+        }
+    }
+
+    private fun parseSampleRate(mimeType: String): Int? {
+        val match = Regex("rate=(\\d+)").find(mimeType) ?: return null
+        return match.groupValues.getOrNull(1)?.toIntOrNull()
+    }
+
+    private fun playPcm(pcmBytes: ByteArray, sampleRate: Int) {
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        val bufferSize = maxOf(minBuf, 4096)
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSize)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        audioTrack = track
+        track.play()
+
+        var offset = 0
+        while (offset < pcmBytes.size && _isPlaying.value) {
+            val chunk = minOf(bufferSize, pcmBytes.size - offset)
+            val written = track.write(pcmBytes, offset, chunk)
+            if (written <= 0) break
+            offset += written
+        }
+
+        track.stop()
+        track.release()
+        audioTrack = null
+    }
+
+    private suspend fun playEncodedFile(audioBytes: ByteArray, lowerMime: String) {
+        val ext = when {
+            "wav" in lowerMime -> "wav"
+            "mpeg" in lowerMime || "mp3" in lowerMime -> "mp3"
+            "ogg" in lowerMime -> "ogg"
+            "mp4" in lowerMime || "m4a" in lowerMime || "aac" in lowerMime -> "m4a"
+            else -> "wav"
+        }
+        val tempFile = File.createTempFile("khamvoice_tts_", ".$ext", context.cacheDir)
+        try {
+            tempFile.writeBytes(audioBytes)
+            val completionLatch = kotlinx.coroutines.CompletableDeferred<Unit>()
+            withContext(Dispatchers.Main) {
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    setDataSource(tempFile.absolutePath)
+                    setOnCompletionListener {
+                        completionLatch.complete(Unit)
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        completionLatch.complete(Unit)
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+                mediaPlayer = player
+            }
+            completionLatch.await()
+        } finally {
+            tempFile.delete()
+        }
+    }
+}

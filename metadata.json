@@ -1,0 +1,6 @@
+{
+  "name": "KhamVoice",
+  "description": "Zero-typing voice translator for Thai, Pa'O, Burmese, and Shan with instant speech translation and audio playback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
