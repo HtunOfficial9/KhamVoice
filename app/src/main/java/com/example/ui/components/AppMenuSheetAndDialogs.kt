@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContactMail
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Info
@@ -95,6 +98,7 @@ fun KhamVoiceDrawerContent(
     onSelectAllFour: () -> Unit,
     onCheckUpdate: () -> Unit,
     onDownloadApk: () -> Unit,
+    onCopyApkLink: () -> Unit,
     onShareApp: () -> Unit,
     onOpenContact: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -273,6 +277,27 @@ fun KhamVoiceDrawerContent(
             NavigationDrawerItem(
                 label = {
                     Text(
+                        text = stringResource(R.string.menu_copy_apk_link),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                },
+                selected = false,
+                onClick = onCopyApkLink,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null
+                    )
+                },
+                colors = itemColors,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .testTag("menu_copy_apk_link")
+            )
+
+            NavigationDrawerItem(
+                label = {
+                    Text(
                         text = stringResource(R.string.menu_share_app),
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -350,6 +375,12 @@ fun shareKhamVoiceApp(context: Context) {
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, context.getString(R.string.copied_toast), Toast.LENGTH_SHORT).show()
     }
+}
+
+fun copyApkLink(context: Context, url: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    clipboard?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), url))
+    Toast.makeText(context, context.getString(R.string.apk_link_copied_toast), Toast.LENGTH_SHORT).show()
 }
 
 @Composable
@@ -521,6 +552,22 @@ fun UpdateAppDialog(
                         }
 
                         OutlinedButton(
+                            onClick = { copyApkLink(context, current.downloadUrl) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("copy_update_apk_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.action_copy_apk_link))
+                        }
+
+                        OutlinedButton(
                             onClick = { triggerCheck() },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -598,6 +645,7 @@ fun DownloadApkDialog(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val downloadUrl = stringResource(R.string.download_apk_url)
+    val directApkUrl = stringResource(R.string.direct_apk_download_url)
     val copiedMsg = stringResource(R.string.copied_toast)
 
     AlertDialog(
@@ -663,6 +711,22 @@ fun DownloadApkDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.action_download_apk))
+                }
+
+                OutlinedButton(
+                    onClick = { copyApkLink(context, directApkUrl) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("copy_apk_link_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_copy_apk_link))
                 }
 
                 OutlinedButton(

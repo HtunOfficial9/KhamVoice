@@ -28,9 +28,9 @@ import org.json.JSONObject
 import java.util.UUID
 
 private const val TAG = "VoiceTranslatorRepo"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val TTS_TIMEOUT_MS = 25_000L
+private const val PRIMARY_TIMEOUT_MS = 15_000L
+private const val FALLBACK_TIMEOUT_MS = 25_000L
+private const val TTS_TIMEOUT_MS = 12_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -96,10 +96,33 @@ class VoiceTranslatorRepository {
         optionalProperties = listOf("culturalNote", "sourcePhonetic")
     )
 
-    private fun buildTranslationConfig(level: ThinkingLevel) = generationConfig {
+    private val compactTranslationSchema = Schema.obj(
+        properties = mapOf(
+            "detectedLanguage" to Schema.enumeration(
+                values = listOf("thai", "pao", "burmese", "shan"),
+                description = "Detected spoken language code"
+            ),
+            "sourceTranscript" to Schema.string(
+                description = "Verbatim spoken text in native script"
+            ),
+            "targetTranslation" to Schema.string(
+                description = "Natural polite translation in target script"
+            ),
+            "targetPhonetic" to Schema.string(
+                description = "Short Latin phonetic pronunciation of target translation"
+            ),
+            "culturalNote" to Schema.string(
+                description = "Very short 1-sentence politeness note in Burmese"
+            )
+        ),
+        optionalProperties = listOf("culturalNote", "targetPhonetic")
+    )
+
+    private fun buildTranslationConfig(level: ThinkingLevel, schema: Schema = translationSchema) = generationConfig {
         responseMimeType = "application/json"
-        responseSchema = translationSchema
-        maxOutputTokens = 4096
+        responseSchema = schema
+        temperature = 0.2f
+        maxOutputTokens = if (schema === compactTranslationSchema) 1024 else 2048
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -108,34 +131,47 @@ class VoiceTranslatorRepository {
     private val systemPrompt = content {
         text(
             """
-            You are an expert multilingual voice translator specializing in four languages of Thailand and Myanmar:
+            Fast, accurate voice translator for 4 languages:
             1. Thai (thai / ภาษาไทย)
-            2. Pa'O (pao / ပအိုဝ်ႏဘာႏသာႏ - Southern/Northern Taunggyi standard Pa'O using Myanmar Unicode with Pa'O tone marks such as ႏ, ꩻ, ဝ်, ဉ်, polite particle ဩ)
+            2. Pa'O (pao / ပအိုဝ်ႏဘာႏသာႏ - Myanmar Unicode with Pa'O tone marks ႏ, ꩻ, ဝ်, ဉ်, ဩ)
             3. Burmese (burmese / မြန်မာဘာသာ)
             4. Shan (shan / ၵႂၢမ်းတႆး - Tai Yai Unicode script with polite particle ၶႃႈ)
 
-            Listen carefully to the user's audio recording:
-            - Transcribe accurately what was spoken in its native script.
-            - Translate the exact meaning naturally and politely into ALL FOUR languages (Thai, Pa'O, Burmese, and Shan).
-            - Provide clear, easy-to-read Latin phonetic pronunciation for each language.
-            - Provide a brief 1-sentence cultural or politeness tip in Burmese.
-            - If the audio is silent or unintelligible, still identify the closest language or return empty strings cleanly without fabricating long stories.
+            Listen to the audio, transcribe verbatim in native script, translate naturally and politely, and give concise Latin phonetics. Keep any Burmese culturalNote under 12 words.
             """.trimIndent()
         )
     }
 
-    private val primaryTranslationModel: GenerativeModel by lazy {
+    // Ultra-fast primary model for latency-sensitive real-time voice translation
+    private val fastPrimaryModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            generationConfig = buildTranslationConfig(ThinkingLevel.LOW),
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = buildTranslationConfig(ThinkingLevel.MINIMAL, translationSchema),
             systemInstruction = systemPrompt
         )
     }
 
-    private val fallbackTranslationModel: GenerativeModel by lazy {
+    private val fallbackPrecisionModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = buildTranslationConfig(ThinkingLevel.LOW, translationSchema),
+            systemInstruction = systemPrompt
+        )
+    }
+
+    // Compact 1-target models for rapid face-to-face conversation turns
+    private val fastCompactModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
-            generationConfig = buildTranslationConfig(ThinkingLevel.MINIMAL),
+            generationConfig = buildTranslationConfig(ThinkingLevel.MINIMAL, compactTranslationSchema),
+            systemInstruction = systemPrompt
+        )
+    }
+
+    private val fallbackCompactModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = buildTranslationConfig(ThinkingLevel.LOW, compactTranslationSchema),
             systemInstruction = systemPrompt
         )
     }
@@ -167,10 +203,12 @@ class VoiceTranslatorRepository {
     }
 
     private suspend fun <T> runWithFallback(
+        primary: GenerativeModel = fastPrimaryModel,
+        fallback: GenerativeModel = fallbackPrecisionModel,
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryTranslationModel) }
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
@@ -182,29 +220,42 @@ class VoiceTranslatorRepository {
             }
             Log.w(TAG, "Primary model hit transient error; falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackTranslationModel) }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     suspend fun translateVoiceAudio(
         wavBytes: ByteArray,
         sourceHint: VoiceLanguage,
-        targetLanguage: VoiceLanguage
+        targetLanguage: VoiceLanguage,
+        includeAllFour: Boolean = true
     ): VoiceTranslationResult {
         val hintText = if (sourceHint == VoiceLanguage.AUTO) {
-            "Auto-detect whether the speaker is speaking Thai, Pa'O, Burmese, or Shan."
+            "Auto-detect spoken language (Thai, Pa'O, Burmese, or Shan)."
         } else {
-            "The speaker is most likely speaking ${sourceHint.englishName} (${sourceHint.nativeName})."
+            "Speaker language: ${sourceHint.englishName} (${sourceHint.nativeName})."
+        }
+
+        val resolvedTarget = if (targetLanguage == VoiceLanguage.AUTO) {
+            if (sourceHint == VoiceLanguage.BURMESE) VoiceLanguage.THAI else VoiceLanguage.BURMESE
+        } else {
+            targetLanguage
         }
 
         val prompt = content {
             inlineData(wavBytes, "audio/wav")
             text(
-                "$hintText Primary target language requested: ${targetLanguage.englishName}. " +
-                    "Transcribe the speech and translate accurately into Thai, Pa'O, Burmese, and Shan."
+                if (includeAllFour) {
+                    "$hintText Primary target: ${resolvedTarget.englishName}. Transcribe and translate into Thai, Pa'O, Burmese, and Shan."
+                } else {
+                    "$hintText Translate spoken speech directly into ${resolvedTarget.englishName} (${resolvedTarget.nativeName})."
+                }
             )
         }
 
-        val jsonString = runWithFallback { model ->
+        val primary = if (includeAllFour) fastPrimaryModel else fastCompactModel
+        val fallback = if (includeAllFour) fallbackPrecisionModel else fallbackCompactModel
+
+        val jsonString = runWithFallback(primary = primary, fallback = fallback) { model ->
             val buffer = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
                 buffer.append(chunk.text.orEmpty())
@@ -219,12 +270,36 @@ class VoiceTranslatorRepository {
         val json = JSONObject(jsonString)
         val detected = VoiceLanguage.fromCode(json.optString("detectedLanguage", "burmese"))
         val sourceTranscript = json.optString("sourceTranscript").trim()
-        val sourcePhonetic = json.optString("sourcePhonetic").trim()
 
         if (sourceTranscript.isBlank()) {
             throw IllegalStateException("စကားသံကို ရှင်းလင်းစွာ မကြားရပါ။ ထပ်မံပြောကြည့်ပါ။")
         }
 
+        if (!includeAllFour) {
+            val finalTarget = if (targetLanguage == VoiceLanguage.AUTO) {
+                if (detected == VoiceLanguage.BURMESE) VoiceLanguage.THAI else VoiceLanguage.BURMESE
+            } else {
+                targetLanguage
+            }
+            val translated = json.optString("targetTranslation").trim()
+            val phonetic = json.optString("targetPhonetic").trim()
+            return VoiceTranslationResult(
+                id = UUID.randomUUID().toString(),
+                timestampMillis = System.currentTimeMillis(),
+                detectedSourceLanguage = detected,
+                targetLanguage = finalTarget,
+                sourceTranscript = sourceTranscript,
+                sourcePhonetic = "",
+                targetTranslation = translated,
+                targetPhonetic = phonetic,
+                culturalNote = json.optString("culturalNote").trim(),
+                allTranslations = mapOf(
+                    finalTarget to LanguageTranslation(finalTarget, translated, phonetic)
+                )
+            )
+        }
+
+        val sourcePhonetic = json.optString("sourcePhonetic").trim()
         val thai = LanguageTranslation(
             language = VoiceLanguage.THAI,
             text = json.optString("thaiTranslation").trim(),
@@ -253,18 +328,18 @@ class VoiceTranslatorRepository {
             VoiceLanguage.SHAN to shan
         )
 
-        val resolvedTarget = if (targetLanguage == VoiceLanguage.AUTO) {
+        val finalTarget = if (targetLanguage == VoiceLanguage.AUTO) {
             if (detected == VoiceLanguage.BURMESE) VoiceLanguage.THAI else VoiceLanguage.BURMESE
         } else {
             targetLanguage
         }
-        val targetEntry = allTranslations[resolvedTarget] ?: burmese
+        val targetEntry = allTranslations[finalTarget] ?: burmese
 
         return VoiceTranslationResult(
             id = UUID.randomUUID().toString(),
             timestampMillis = System.currentTimeMillis(),
             detectedSourceLanguage = detected,
-            targetLanguage = resolvedTarget,
+            targetLanguage = finalTarget,
             sourceTranscript = sourceTranscript,
             sourcePhonetic = sourcePhonetic,
             targetTranslation = targetEntry.text,

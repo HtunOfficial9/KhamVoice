@@ -100,4 +100,8 @@
     <string name="action_check_again">ပြန်စစ်ဆေးမည်</string>
     <string name="share_chooser_title">KhamVoice အက်ပ်ကို မျှဝေရန်</string>
     <string name="share_app_message">စာရိုက်စရာမလိုဘဲ Voice ဖြင့် ထိုင်း - ပအိုဝ်း - မြန်မာ - ရှမ်း ၄ ဘာသာ အပြန်အလှန် ဘာသာပြန်နိုင်သည့် KhamVoice အက်ပ်ကို ဒေါင်းလုဒ်ရယူအသုံးပြုနိုင်ပါသည် -\nhttps://github.com/paoh50311/KhamVoice/releases/latest</string>
+    <string name="direct_apk_download_url">https://github.com/paoh50311/KhamVoice/releases/latest/download/app-release.apk</string>
+    <string name="menu_copy_apk_link">APK လင့်ကူးယူရန်</string>
+    <string name="action_copy_apk_link">APK လင့်ကူးယူမည်</string>
+    <string name="apk_link_copied_toast">APK ဒေါင်းလုဒ်လင့်ကို ကူးယူပြီးပါပြီ</string>
 </resources>

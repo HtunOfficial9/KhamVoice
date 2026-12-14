@@ -288,7 +288,8 @@ class VoiceTranslatorViewModel(application: Application) : AndroidViewModel(appl
                 val result = repository.translateVoiceAudio(
                     wavBytes = wavBytes,
                     sourceHint = effectiveSource,
-                    targetLanguage = effectiveTarget
+                    targetLanguage = effectiveTarget,
+                    includeAllFour = (micTarget == ActiveMicTarget.MAIN)
                 )
 
                 _history.value = (listOf(result) + _history.value).take(25)

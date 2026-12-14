@@ -68,6 +68,7 @@ import com.example.ui.components.DownloadApkDialog
 import com.example.ui.components.KhamVoiceDrawerContent
 import com.example.ui.components.ThemeModeBottomSheet
 import com.example.ui.components.UpdateAppDialog
+import com.example.ui.components.copyApkLink
 import com.example.ui.components.shareKhamVoiceApp
 import com.example.ui.screens.ConversationScreen
 import com.example.ui.screens.PhrasesScreen
@@ -216,6 +217,10 @@ fun KhamVoiceApp(
                 onDownloadApk = {
                     scope.launch { drawerState.close() }
                     showDownloadApkDialog = true
+                },
+                onCopyApkLink = {
+                    scope.launch { drawerState.close() }
+                    copyApkLink(context, context.getString(R.string.direct_apk_download_url))
                 },
                 onShareApp = {
                     scope.launch { drawerState.close() }
