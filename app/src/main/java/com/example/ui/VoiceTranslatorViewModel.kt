@@ -68,8 +68,8 @@ class VoiceTranslatorViewModel(application: Application) : AndroidViewModel(appl
     val sourceLanguage: StateFlow<VoiceLanguage> = _sourceLanguage.asStateFlow()
 
     private val _targetLanguage = MutableStateFlow(
-        VoiceLanguage.fromCode(prefs.getString(KEY_TARGET_LANG, VoiceLanguage.THAI.code))
-            .let { if (it == VoiceLanguage.AUTO) VoiceLanguage.THAI else it }
+        VoiceLanguage.fromCode(prefs.getString(KEY_TARGET_LANG, VoiceLanguage.PAO.code))
+            .let { if (it == VoiceLanguage.AUTO) VoiceLanguage.PAO else it }
     )
     val targetLanguage: StateFlow<VoiceLanguage> = _targetLanguage.asStateFlow()
 

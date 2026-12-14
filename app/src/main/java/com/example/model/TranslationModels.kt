@@ -180,8 +180,8 @@ object QuickPhraseCatalog {
                 ),
                 VoiceLanguage.PAO to LanguageTranslation(
                     VoiceLanguage.PAO,
-                    "ထာꩻလွေꩻတဖူꩻခန်ꩻ အဝ်ႏမုဲင်ꩻကိုဟောင်း",
-                    "Hta lway ta-phu khan aw mai ko haung"
+                    "အိမ်ႏသာႏ အဝ်ႏမုဲင်ꩻကိုဟောင်း",
+                    "Ein-tha aw mai ko haung"
                 ),
                 VoiceLanguage.SHAN to LanguageTranslation(
                     VoiceLanguage.SHAN,

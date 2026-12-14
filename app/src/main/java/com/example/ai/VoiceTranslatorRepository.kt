@@ -28,8 +28,10 @@ import org.json.JSONObject
 import java.util.UUID
 
 private const val TAG = "VoiceTranslatorRepo"
-private const val PRIMARY_TIMEOUT_MS = 15_000L
+private const val PRIMARY_TIMEOUT_MS = 20_000L
 private const val FALLBACK_TIMEOUT_MS = 25_000L
+private const val PAO_TIMEOUT_MS = 14_000L
+private const val PAO_FALLBACK_TIMEOUT_MS = 14_000L
 private const val TTS_TIMEOUT_MS = 12_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
@@ -60,37 +62,40 @@ class VoiceTranslatorRepository {
                 description = "Detected spoken language code from the audio"
             ),
             "sourceTranscript" to Schema.string(
-                description = "Accurate verbatim transcription of what the speaker said in native script (Thai, Pa'O Myanmar script, Burmese script, or Shan Tai script)"
+                description = "Accurate verbatim transcription of what the speaker actually said in native script"
+            ),
+            "meaningInEnglish" to Schema.string(
+                description = "Exact literal semantic meaning of sourceTranscript in clear English before translating"
             ),
             "sourcePhonetic" to Schema.string(
-                description = "Readable phonetic pronunciation of the spoken phrase"
-            ),
-            "thaiTranslation" to Schema.string(
-                description = "Natural polite translation in Thai script (ภาษาไทย)"
-            ),
-            "thaiPhonetic" to Schema.string(
-                description = "Readable phonetic pronunciation of the Thai translation"
-            ),
-            "paoTranslation" to Schema.string(
-                description = "Natural polite translation in authentic Pa'O Unicode script (ပအိုဝ်ႏဘာႏသာႏ)"
-            ),
-            "paoPhonetic" to Schema.string(
-                description = "Readable phonetic pronunciation of the Pa'O translation"
+                description = "Readable Latin phonetic pronunciation of sourceTranscript"
             ),
             "burmeseTranslation" to Schema.string(
-                description = "Natural polite translation in Burmese script (မြန်မာဘာသာ)"
+                description = "Accurate natural polite translation in standard Burmese script (မြန်မာဘာသာ)"
             ),
             "burmesePhonetic" to Schema.string(
-                description = "Readable phonetic pronunciation of the Burmese translation"
+                description = "Readable Latin phonetic pronunciation of burmeseTranslation"
+            ),
+            "thaiTranslation" to Schema.string(
+                description = "Accurate natural polite translation in standard Thai script (ภาษาไทย)"
+            ),
+            "thaiPhonetic" to Schema.string(
+                description = "Readable Latin phonetic pronunciation of thaiTranslation"
             ),
             "shanTranslation" to Schema.string(
-                description = "Natural polite translation in authentic Shan Tai Unicode script (ၵႂၢမ်းတႆး)"
+                description = "Accurate natural polite translation in pure Tai Yai Shan Unicode script (ၵႂၢမ်းတႆး)"
             ),
             "shanPhonetic" to Schema.string(
-                description = "Readable phonetic pronunciation of the Shan translation"
+                description = "Readable Latin phonetic pronunciation of shanTranslation"
+            ),
+            "paoTranslation" to Schema.string(
+                description = "Accurate natural polite translation in authentic Taunggyi Pa'O Unicode script (ပအိုဝ်ႏဘာႏသာႏ)"
+            ),
+            "paoPhonetic" to Schema.string(
+                description = "Readable Latin phonetic pronunciation of paoTranslation"
             ),
             "culturalNote" to Schema.string(
-                description = "One short helpful note in Burmese about politeness, tone, or context"
+                description = "Optional short 1-sentence note in Burmese about politeness or context"
             )
         ),
         optionalProperties = listOf("culturalNote", "sourcePhonetic")
@@ -103,26 +108,49 @@ class VoiceTranslatorRepository {
                 description = "Detected spoken language code"
             ),
             "sourceTranscript" to Schema.string(
-                description = "Verbatim spoken text in native script"
+                description = "Accurate verbatim spoken text in native script"
+            ),
+            "meaningInEnglish" to Schema.string(
+                description = "Exact literal semantic meaning in English"
             ),
             "targetTranslation" to Schema.string(
-                description = "Natural polite translation in target script"
+                description = "Accurate natural polite translation in target native script"
             ),
             "targetPhonetic" to Schema.string(
-                description = "Short Latin phonetic pronunciation of target translation"
+                description = "Short Latin phonetic pronunciation of targetTranslation"
             ),
             "culturalNote" to Schema.string(
-                description = "Very short 1-sentence politeness note in Burmese"
+                description = "Optional short 1-sentence note in Burmese"
             )
         ),
         optionalProperties = listOf("culturalNote", "targetPhonetic")
     )
 
-    private fun buildTranslationConfig(level: ThinkingLevel, schema: Schema = translationSchema) = generationConfig {
+    private val paoSpecialistSchema = Schema.obj(
+        properties = mapOf(
+            "paoTranslation" to Schema.string(
+                description = "Accurate, natural Southern Taunggyi Pa'O translation in authentic Pa'O Unicode script (ပအိုဝ်ႏဘာႏသာႏ)"
+            ),
+            "paoPhonetic" to Schema.string(
+                description = "Readable Latin phonetic pronunciation of paoTranslation"
+            ),
+            "paoNote" to Schema.string(
+                description = "Optional very short note in Burmese if helpful"
+            )
+        ),
+        optionalProperties = listOf("paoNote")
+    )
+
+    private fun buildTranslationConfig(
+        level: ThinkingLevel,
+        schema: Schema = translationSchema,
+        temp: Float = 0.1f,
+        maxTokens: Int = if (schema === compactTranslationSchema) 2048 else 4096
+    ) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = schema
-        temperature = 0.2f
-        maxOutputTokens = if (schema === compactTranslationSchema) 1024 else 2048
+        temperature = temp
+        maxOutputTokens = maxTokens
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -131,27 +159,53 @@ class VoiceTranslatorRepository {
     private val systemPrompt = content {
         text(
             """
-            Fast, accurate voice translator for 4 languages:
-            1. Thai (thai / ภาษาไทย)
-            2. Pa'O (pao / ပအိုဝ်ႏဘာႏသာႏ - Myanmar Unicode with Pa'O tone marks ႏ, ꩻ, ဝ်, ဉ်, ဩ)
-            3. Burmese (burmese / မြန်မာဘာသာ)
-            4. Shan (shan / ၵႂၢမ်းတႆး - Tai Yai Unicode script with polite particle ၶႃႈ)
+            You are an expert Southeast Asian linguist and voice translator specializing in 4 languages:
+            1. Burmese (burmese / မြန်မာဘာသာ)
+            2. Thai (thai / ภาษาไทย)
+            3. Shan / Tai Yai (shan / ၵႂၢမ်းတႆး)
+            4. Pa'O (pao / ပအိုဝ်ႏဘာႏသာႏ - Southern Taunggyi standard)
 
-            Listen to the audio, transcribe verbatim in native script, translate naturally and politely, and give concise Latin phonetics. Keep any Burmese culturalNote under 12 words.
+            CRITICAL ACCURACY RULES:
+            - Listen carefully to the exact words spoken in the audio. Transcribe verbatim in native script without guessing or hallucinating words the speaker did not say.
+            - Always determine the exact meaning (`meaningInEnglish`) first, then translate that exact meaning faithfully and naturally into each target language.
+            - Never invent fake words, garbled syllables, or stray punctuation (never put '.' inside Shan or Pa'O words).
+
+            ${PaoLexicon.GRAMMAR_AND_GLOSSARY_GUIDE}
+
+            AUTHENTIC SHAN / TAI YAI (ၵႂၢမ်းတႆး) REFERENCE:
+            - Use pure Tai Yai Shan Unicode consonants (ၵ ၶ င ၸ သ ၺ တ ထ ၼ ပ ၽ ၾ မ ယ ရ လ ဝ ႁ ဢ) and Shan tone marks (ႇ ႈ း ႉ ႊ). Never substitute Burmese letters like က/စ/န/ဘ/အ for Shan letters ၵ/ၸ/ၼ/ၽ/ဢ.
+            - Pronouns & particles: I/we = ၶႃႈ / ႁဝ်းၶႃႈ, you = ၸဝ်ႈ / သူ, everyone = ၵူႈၵေႃႉ, polite ending = ၶႃႈ, question = ႁႃႉ / ၶႃႈႁႃႉ, negation = ဢမ်ႇ (e.g., don't understand = ဢမ်ႇပွင်ႇၸႂ်ၶႃႈ).
+            - Verified examples:
+              * Hello / Hello everyone = မႂ်ႇသုင်ၶႃႈ / မႂ်ႇသုင် ၵူႈၵေႃႉၶႃႈ
+              * How are you? = ယူႇလီယူႇၶႃႈႁႃႉ (I am fine = ယူႇလီယူႇၶႃႈ)
+              * Thank you very much = ယိၼ်းၸူမ်းၼမ်ၼမ်ၶႃႈ
+              * Sorry / Excuse me = ၶႂၢင်းပၼ်ၶႃႈ
+              * Have you eaten? = ၵိၼ်ၶဝ်ႈယဝ်ႉၶႃႈႁႃႉ
+              * How much is this? = ဢၼ်ၼႆႉ ၵႃႈႁိုဝ်ၶႃႈ
+              * Where are you going? = တေၵႂႃႇတီႈလႂ်ၶႃႈ
             """.trimIndent()
         )
     }
 
-    // Ultra-fast primary model for latency-sensitive real-time voice translation
-    private val fastPrimaryModel: GenerativeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = buildTranslationConfig(ThinkingLevel.MINIMAL, translationSchema),
-            systemInstruction = systemPrompt
+    private val paoSystemPrompt = content {
+        text(
+            """
+            You are a native Southern Taunggyi Pa'O (ပအိုဝ်ႏ) linguist and translator.
+            Your ONLY task is to produce an accurate, natural, grammatically valid Pa'O translation from the provided verified Burmese/Thai/English meaning.
+
+            ${PaoLexicon.GRAMMAR_AND_GLOSSARY_GUIDE}
+
+            STRICT VERIFICATION CHECKLIST BEFORE WRITING OUTPUT:
+            1. Match the exact meaning of the English and Burmese source — do NOT add words that weren't said and do NOT drop subjects/objects/negation/questions.
+            2. Check every single Pa'O word against authentic Taunggyi Pa'O vocabulary and orthography. Never fabricate nonsense syllables.
+            3. Follow Pa'O SOV grammar, negation (`တ...တဝ်း`), future (`အီႏ`), past (`ထွူလဲဉ်း`), question (`ဟောင်း`/`နဲ့`), and polite endings (`ဒျာႏဩ` / `သွော့ဩ`).
+            4. If an earlier draft Pa'O translation contains errors or gibberish, discard it completely and write the true Pa'O sentence from scratch.
+            """.trimIndent()
         )
     }
 
-    private val fallbackPrecisionModel: GenerativeModel by lazy {
+    // High-accuracy primary model for minority Southeast Asian languages (Pa'O, Shan, Burmese, Thai)
+    private val primaryModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
             generationConfig = buildTranslationConfig(ThinkingLevel.LOW, translationSchema),
@@ -159,8 +213,24 @@ class VoiceTranslatorRepository {
         )
     }
 
+    private val fallbackModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = buildTranslationConfig(ThinkingLevel.MINIMAL, translationSchema),
+            systemInstruction = systemPrompt
+        )
+    }
+
     // Compact 1-target models for rapid face-to-face conversation turns
-    private val fastCompactModel: GenerativeModel by lazy {
+    private val primaryCompactModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = buildTranslationConfig(ThinkingLevel.LOW, compactTranslationSchema),
+            systemInstruction = systemPrompt
+        )
+    }
+
+    private val fallbackCompactModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = buildTranslationConfig(ThinkingLevel.MINIMAL, compactTranslationSchema),
@@ -168,11 +238,30 @@ class VoiceTranslatorRepository {
         )
     }
 
-    private val fallbackCompactModel: GenerativeModel by lazy {
+    // Dedicated Pa'O specialist models (MEDIUM thinking + ultra-low temperature)
+    private val paoSpecialistModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
-            generationConfig = buildTranslationConfig(ThinkingLevel.LOW, compactTranslationSchema),
-            systemInstruction = systemPrompt
+            generationConfig = buildTranslationConfig(
+                level = ThinkingLevel.MEDIUM,
+                schema = paoSpecialistSchema,
+                temp = 0.05f,
+                maxTokens = 2048
+            ),
+            systemInstruction = paoSystemPrompt
+        )
+    }
+
+    private val paoFallbackModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = buildTranslationConfig(
+                level = ThinkingLevel.LOW,
+                schema = paoSpecialistSchema,
+                temp = 0.05f,
+                maxTokens = 2048
+            ),
+            systemInstruction = paoSystemPrompt
         )
     }
 
@@ -203,8 +292,8 @@ class VoiceTranslatorRepository {
     }
 
     private suspend fun <T> runWithFallback(
-        primary: GenerativeModel = fastPrimaryModel,
-        fallback: GenerativeModel = fallbackPrecisionModel,
+        primary: GenerativeModel = primaryModel,
+        fallback: GenerativeModel = fallbackModel,
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
@@ -230,7 +319,7 @@ class VoiceTranslatorRepository {
         includeAllFour: Boolean = true
     ): VoiceTranslationResult {
         val hintText = if (sourceHint == VoiceLanguage.AUTO) {
-            "Auto-detect spoken language (Thai, Pa'O, Burmese, or Shan)."
+            "Auto-detect spoken language carefully (distinguishing Thai, Pa'O, Burmese, and Shan by pronunciation and tone)."
         } else {
             "Speaker language: ${sourceHint.englishName} (${sourceHint.nativeName})."
         }
@@ -245,15 +334,15 @@ class VoiceTranslatorRepository {
             inlineData(wavBytes, "audio/wav")
             text(
                 if (includeAllFour) {
-                    "$hintText Primary target: ${resolvedTarget.englishName}. Transcribe and translate into Thai, Pa'O, Burmese, and Shan."
+                    "$hintText Primary target: ${resolvedTarget.englishName}. Transcribe accurately, determine exact meaning, and translate faithfully into Burmese, Thai, Shan, and Pa'O."
                 } else {
-                    "$hintText Translate spoken speech directly into ${resolvedTarget.englishName} (${resolvedTarget.nativeName})."
+                    "$hintText Transcribe accurately, determine exact meaning, and translate faithfully into ${resolvedTarget.englishName} (${resolvedTarget.nativeName})."
                 }
             )
         }
 
-        val primary = if (includeAllFour) fastPrimaryModel else fastCompactModel
-        val fallback = if (includeAllFour) fallbackPrecisionModel else fallbackCompactModel
+        val primary = if (includeAllFour) primaryModel else primaryCompactModel
+        val fallback = if (includeAllFour) fallbackModel else fallbackCompactModel
 
         val jsonString = runWithFallback(primary = primary, fallback = fallback) { model ->
             val buffer = StringBuilder()
@@ -269,7 +358,8 @@ class VoiceTranslatorRepository {
 
         val json = JSONObject(jsonString)
         val detected = VoiceLanguage.fromCode(json.optString("detectedLanguage", "burmese"))
-        val sourceTranscript = json.optString("sourceTranscript").trim()
+        val sourceTranscript = cleanScriptText(json.optString("sourceTranscript"))
+        val meaningInEnglish = json.optString("meaningInEnglish").trim()
 
         if (sourceTranscript.isBlank()) {
             throw IllegalStateException("စကားသံကို ရှင်းလင်းစွာ မကြားရပါ။ ထပ်မံပြောကြည့်ပါ။")
@@ -281,8 +371,20 @@ class VoiceTranslatorRepository {
             } else {
                 targetLanguage
             }
-            val translated = json.optString("targetTranslation").trim()
-            val phonetic = json.optString("targetPhonetic").trim()
+            val draftTranslated = cleanScriptText(json.optString("targetTranslation"))
+            val draftPhonetic = json.optString("targetPhonetic").trim()
+            val (finalTranslated, finalPhonetic) = if (finalTarget == VoiceLanguage.PAO) {
+                val verified = resolveAccuratePaoTranslation(
+                    sourceTranscript = sourceTranscript,
+                    meaningInEnglish = meaningInEnglish,
+                    burmeseRef = if (detected == VoiceLanguage.BURMESE) sourceTranscript else "",
+                    thaiRef = if (detected == VoiceLanguage.THAI) sourceTranscript else "",
+                    draftPao = LanguageTranslation(VoiceLanguage.PAO, draftTranslated, draftPhonetic)
+                )
+                verified.text to verified.phonetic
+            } else {
+                draftTranslated to draftPhonetic
+            }
             return VoiceTranslationResult(
                 id = UUID.randomUUID().toString(),
                 timestampMillis = System.currentTimeMillis(),
@@ -290,11 +392,11 @@ class VoiceTranslatorRepository {
                 targetLanguage = finalTarget,
                 sourceTranscript = sourceTranscript,
                 sourcePhonetic = "",
-                targetTranslation = translated,
-                targetPhonetic = phonetic,
+                targetTranslation = finalTranslated,
+                targetPhonetic = finalPhonetic,
                 culturalNote = json.optString("culturalNote").trim(),
                 allTranslations = mapOf(
-                    finalTarget to LanguageTranslation(finalTarget, translated, phonetic)
+                    finalTarget to LanguageTranslation(finalTarget, finalTranslated, finalPhonetic)
                 )
             )
         }
@@ -302,28 +404,41 @@ class VoiceTranslatorRepository {
         val sourcePhonetic = json.optString("sourcePhonetic").trim()
         val thai = LanguageTranslation(
             language = VoiceLanguage.THAI,
-            text = json.optString("thaiTranslation").trim(),
+            text = cleanScriptText(json.optString("thaiTranslation")),
             phonetic = json.optString("thaiPhonetic").trim()
-        )
-        val pao = LanguageTranslation(
-            language = VoiceLanguage.PAO,
-            text = json.optString("paoTranslation").trim(),
-            phonetic = json.optString("paoPhonetic").trim()
         )
         val burmese = LanguageTranslation(
             language = VoiceLanguage.BURMESE,
-            text = json.optString("burmeseTranslation").trim(),
+            text = cleanScriptText(json.optString("burmeseTranslation")),
             phonetic = json.optString("burmesePhonetic").trim()
         )
         val shan = LanguageTranslation(
             language = VoiceLanguage.SHAN,
-            text = json.optString("shanTranslation").trim(),
+            text = cleanScriptText(json.optString("shanTranslation")),
             phonetic = json.optString("shanPhonetic").trim()
         )
+        val draftPao = LanguageTranslation(
+            language = VoiceLanguage.PAO,
+            text = cleanScriptText(json.optString("paoTranslation")),
+            phonetic = json.optString("paoPhonetic").trim()
+        )
+
+        val verifiedPao = if (detected == VoiceLanguage.PAO) {
+            // Speaker already spoke Pa'O; keep exact transcription when draft is blank or match
+            if (draftPao.text.isNotBlank()) draftPao else LanguageTranslation(VoiceLanguage.PAO, sourceTranscript, sourcePhonetic)
+        } else {
+            resolveAccuratePaoTranslation(
+                sourceTranscript = sourceTranscript,
+                meaningInEnglish = meaningInEnglish,
+                burmeseRef = burmese.text,
+                thaiRef = thai.text,
+                draftPao = draftPao
+            )
+        }
 
         val allTranslations = mapOf(
             VoiceLanguage.THAI to thai,
-            VoiceLanguage.PAO to pao,
+            VoiceLanguage.PAO to verifiedPao,
             VoiceLanguage.BURMESE to burmese,
             VoiceLanguage.SHAN to shan
         )
@@ -347,6 +462,111 @@ class VoiceTranslatorRepository {
             culturalNote = json.optString("culturalNote").trim(),
             allTranslations = allTranslations
         )
+    }
+
+    private suspend fun resolveAccuratePaoTranslation(
+        sourceTranscript: String,
+        meaningInEnglish: String,
+        burmeseRef: String,
+        thaiRef: String,
+        draftPao: LanguageTranslation
+    ): LanguageTranslation {
+        // 1. Instant exact-match lookup against verified Pa'O phrase bank
+        PaoLexicon.findVerifiedMatch(
+            sourceTranscript = sourceTranscript,
+            burmeseTranslation = burmeseRef,
+            meaningInEnglish = meaningInEnglish
+        )?.let { verified ->
+            return verified
+        }
+
+        // 2. Dedicated Pa'O specialist refinement pass (gemini-4-hydrogen MEDIUM thinking)
+        val paoPrompt = content {
+            text(
+                buildString {
+                    appendLine("Translate the following spoken message into accurate, natural Southern Taunggyi Pa'O (ပအိုဝ်ႏ).")
+                    appendLine("Original spoken text: $sourceTranscript")
+                    if (meaningInEnglish.isNotBlank()) {
+                        appendLine("Exact English meaning: $meaningInEnglish")
+                    }
+                    if (burmeseRef.isNotBlank()) {
+                        appendLine("Burmese meaning: $burmeseRef")
+                    }
+                    if (thaiRef.isNotBlank()) {
+                        appendLine("Thai meaning: $thaiRef")
+                    }
+                    if (draftPao.text.isNotBlank()) {
+                        appendLine("Unverified draft (fix any errors or rewrite completely if unnatural): ${draftPao.text}")
+                    }
+                }.trim()
+            )
+        }
+
+        return try {
+            val refinedJson = try {
+                withTimeout(PAO_TIMEOUT_MS) {
+                    val buffer = StringBuilder()
+                    paoSpecialistModel.generateContentStream(paoPrompt).collect { chunk ->
+                        buffer.append(chunk.text.orEmpty())
+                    }
+                    buffer.toString()
+                }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Pa'O specialist timed out; trying fallback", e)
+                withTimeout(PAO_FALLBACK_TIMEOUT_MS) {
+                    val buffer = StringBuilder()
+                    paoFallbackModel.generateContentStream(paoPrompt).collect { chunk ->
+                        buffer.append(chunk.text.orEmpty())
+                    }
+                    buffer.toString()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransientAiFailure(e)) {
+                    throw e
+                }
+                Log.w(TAG, "Pa'O specialist hit transient error; trying fallback", e)
+                withTimeout(PAO_FALLBACK_TIMEOUT_MS) {
+                    val buffer = StringBuilder()
+                    paoFallbackModel.generateContentStream(paoPrompt).collect { chunk ->
+                        buffer.append(chunk.text.orEmpty())
+                    }
+                    buffer.toString()
+                }
+            }
+
+            if (refinedJson.isBlank()) {
+                return draftPao
+            }
+
+            val obj = JSONObject(refinedJson)
+            val text = cleanScriptText(obj.optString("paoTranslation"))
+            val phonetic = obj.optString("paoPhonetic").trim()
+            if (text.isNotBlank()) {
+                LanguageTranslation(
+                    language = VoiceLanguage.PAO,
+                    text = text,
+                    phonetic = phonetic.ifBlank { draftPao.phonetic }
+                )
+            } else {
+                draftPao
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Pa'O specialist refinement failed; keeping Stage 1 result", e)
+            draftPao
+        }
+    }
+
+    private fun cleanScriptText(raw: String): String {
+        return raw.trim()
+            // Remove stray ASCII periods accidentally inserted inside Myanmar/Shan/Pa'O syllables
+            .replace(Regex("(?<=[\\u1000-\\u109F\\uAA60-\\uAA7F])\\.(?=[\\u1000-\\u109F\\uAA60-\\uAA7F])"), "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
     }
 
     suspend fun synthesizeSpeech(
