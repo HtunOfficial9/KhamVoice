@@ -323,9 +323,13 @@ class VoiceTranslatorViewModel(application: Application) : AndroidViewModel(appl
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Voice translation failed", e)
-                _uiState.value = VoiceUiState.Error(
-                    e.localizedMessage ?: "ဘာသာပြန်ရာတွင် အခက်အခဲရှိနေပါသည်။"
-                )
+                val rawMsg = e.localizedMessage.orEmpty()
+                val friendlyMsg = if (rawMsg.contains("app check", ignoreCase = true)) {
+                    "Firebase App Check လုံခြုံရေးတိုကင် အတည်ပြုချက် လိုအပ်နေပါသည်။ AI Studio ဝဘ်စာမျက်နှာရှိ Firebase Setup ကို Confirm/Accept ပြုလုပ်ပေးပါ။"
+                } else {
+                    rawMsg.ifBlank { "ဘာသာပြန်ရာတွင် အခက်အခဲရှိနေပါသည်။" }
+                }
+                _uiState.value = VoiceUiState.Error(friendlyMsg)
             }
         }
     }

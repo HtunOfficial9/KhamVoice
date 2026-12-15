@@ -568,10 +568,10 @@ private fun HeroEmptyStateCard() {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(168.dp)
+                    .height(200.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_voice_bridge_banner),
+                    painter = painterResource(id = R.drawable.img_ai_translator_cartoon),
                     contentDescription = stringResource(R.string.app_name),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
