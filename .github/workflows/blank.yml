@@ -21,9 +21,8 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-          keytool -genkeypair -noprompt -keystore my-upload-key.jks -storepass khamvoice123 -alias upload -keypass khamvoice123 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=KhamVoice,O=KhamVoice,C=MM"
+          [ -n "$GOOGLE_SERVICES_JSON" ] && printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json || true
+          [ -f my-upload-key.jks.base64 ] && base64 -d my-upload-key.jks.base64 > my-upload-key.jks || keytool -genkeypair -noprompt -keystore my-upload-key.jks -storepass khamvoice123 -alias upload -keypass khamvoice123 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=KhamVoice,O=KhamVoice,C=MM"
           chmod +x gradlew
       - name: Build Release APK
         env:

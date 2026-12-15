@@ -325,7 +325,7 @@ class VoiceTranslatorViewModel(application: Application) : AndroidViewModel(appl
                 Log.e(TAG, "Voice translation failed", e)
                 val rawMsg = e.localizedMessage.orEmpty()
                 val friendlyMsg = if (rawMsg.contains("app check", ignoreCase = true)) {
-                    "Firebase App Check လုံခြုံရေးတိုကင် အတည်ပြုချက် လိုအပ်နေပါသည်။ AI Studio ဝဘ်စာမျက်နှာရှိ Firebase Setup ကို Confirm/Accept ပြုလုပ်ပေးပါ။"
+                    "Firebase App Check လုံခြုံရေး အတည်ပြုချက် လိုအပ်နေပါသည်။ Firebase Console (App Check) တွင် Debug Token ကို ထည့်သွင်းပေးပါ သို့မဟုတ် App Check ကို စောင့်ကြည့်စစ်ဆေးမှု (Unenforced) အဖြစ် ပြောင်းပေးပါ။"
                 } else {
                     rawMsg.ifBlank { "ဘာသာပြန်ရာတွင် အခက်အခဲရှိနေပါသည်။" }
                 }

@@ -16,8 +16,9 @@ android {
     applicationId = "com.aistudio.khamvoice.vqmwkz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
+    versionCode = runNum
+    versionName = "1.0.$runNum"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -28,9 +29,9 @@ android {
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
+      storePassword = System.getenv("STORE_PASSWORD") ?: "khamvoice123"
       keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      keyPassword = System.getenv("KEY_PASSWORD") ?: "khamvoice123"
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
