@@ -208,7 +208,7 @@ class VoiceTranslatorRepository {
     // High-accuracy primary model for minority Southeast Asian languages (Pa'O, Shan, Burmese, Thai)
     private val primaryModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-3.5-flash-lite",
             generationConfig = buildTranslationConfig(ThinkingLevel.LOW, translationSchema),
             systemInstruction = systemPrompt
         )
@@ -225,7 +225,7 @@ class VoiceTranslatorRepository {
     // Compact 1-target models for rapid face-to-face conversation turns
     private val primaryCompactModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-3.5-flash-lite",
             generationConfig = buildTranslationConfig(ThinkingLevel.LOW, compactTranslationSchema),
             systemInstruction = systemPrompt
         )
@@ -242,9 +242,9 @@ class VoiceTranslatorRepository {
     // Dedicated Pa'O specialist models (MEDIUM thinking + ultra-low temperature)
     private val paoSpecialistModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-3.5-flash-lite",
             generationConfig = buildTranslationConfig(
-                level = ThinkingLevel.MEDIUM,
+                level = ThinkingLevel.LOW,
                 schema = paoSpecialistSchema,
                 temp = 0.05f,
                 maxTokens = 2048
@@ -257,7 +257,7 @@ class VoiceTranslatorRepository {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = buildTranslationConfig(
-                level = ThinkingLevel.LOW,
+                level = ThinkingLevel.MINIMAL,
                 schema = paoSpecialistSchema,
                 temp = 0.05f,
                 maxTokens = 2048
